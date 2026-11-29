@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">LiteTV Launcher 14</string>
+    <string name="section_quick_access">Recent &amp; Pinned</string>
+    <string name="section_all_apps">Installed Apps</string>
+    <string name="action_switch_launcher">Original Launcher</string>
+    <string name="action_system_monitor">System Health</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_search">Filter Apps</string>
+    <string name="empty_recent_hint">Launch any app below to build your quick-access history</string>
+    <string name="empty_apps_hint">No matching apps found</string>
+</resources>

@@ -1,0 +1,211 @@
+package com.example.data
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import com.example.model.HomeAppInfo
+import com.example.model.TvAppInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class PackageAppsRepository(private val context: Context) {
+
+    private val pm: PackageManager = context.packageManager
+
+    suspend fun loadInstalledApps(): List<TvAppInfo> = withContext(Dispatchers.IO) {
+        val ownPackage = context.packageName
+        val merged = linkedMapOf<String, TvAppInfo>()
+
+        // 1. Query Android TV Leanback activities first so native TV entry points take precedence
+        val leanbackIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+        }
+        val leanbackList = queryActivitiesCompat(leanbackIntent)
+        for (info in leanbackList) {
+            val activityInfo = info.activityInfo ?: continue
+            val pkg = activityInfo.packageName ?: continue
+            if (pkg == ownPackage) continue
+            merged[pkg] = TvAppInfo(
+                packageName = pkg,
+                activityName = activityInfo.name,
+                label = info.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg,
+                isTvNative = true,
+                isSystemApp = isSystemApplication(activityInfo.applicationInfo)
+            )
+        }
+
+        // 2. Merge standard LAUNCHER activities (ensures sideloaded / utility apps are accessible)
+        val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val standardList = queryActivitiesCompat(launcherIntent)
+        for (info in standardList) {
+            val activityInfo = info.activityInfo ?: continue
+            val pkg = activityInfo.packageName ?: continue
+            if (pkg == ownPackage || merged.containsKey(pkg)) continue
+            merged[pkg] = TvAppInfo(
+                packageName = pkg,
+                activityName = activityInfo.name,
+                label = info.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg,
+                isTvNative = false,
+                isSystemApp = isSystemApplication(activityInfo.applicationInfo)
+            )
+        }
+
+        merged.values.sortedBy { it.label.lowercase() }
+    }
+
+    suspend fun loadHomeLaunchers(): Pair<List<HomeAppInfo>, Boolean> = withContext(Dispatchers.IO) {
+        val ownPackage = context.packageName
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+        }
+        val defaultResolve = resolveActivityCompat(homeIntent)
+        val defaultPkg = defaultResolve?.activityInfo?.packageName
+        val isLiteTvDefault = defaultPkg == ownPackage
+
+        val allHomes = queryActivitiesCompat(homeIntent)
+        val others = allHomes.mapNotNull { info ->
+            val act = info.activityInfo ?: return@mapNotNull null
+            val pkg = act.packageName ?: return@mapNotNull null
+            if (pkg == ownPackage) return@mapNotNull null
+            val label = info.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg
+            HomeAppInfo(
+                packageName = pkg,
+                activityName = act.name,
+                label = label,
+                isCurrentDefault = (pkg == defaultPkg)
+            )
+        }.distinctBy { "${it.packageName}/${it.activityName}" }
+
+        others to isLiteTvDefault
+    }
+
+    fun launchApp(app: TvAppInfo): Boolean {
+        val componentIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(if (app.isTvNative) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER)
+            component = ComponentName(app.packageName, app.activityName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+        if (tryStartActivity(componentIntent)) return true
+
+        val leanbackFallback = pm.getLeanbackLaunchIntentForPackage(app.packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (leanbackFallback != null && tryStartActivity(leanbackFallback)) return true
+
+        val standardFallback = pm.getLaunchIntentForPackage(app.packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return standardFallback != null && tryStartActivity(standardFallback)
+    }
+
+    fun launchOriginalHome(homeApp: HomeAppInfo): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            component = ComponentName(homeApp.packageName, homeApp.activityName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+        if (tryStartActivity(intent)) return true
+
+        val pkgFallback = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            setPackage(homeApp.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return tryStartActivity(pkgFallback)
+    }
+
+    fun openHomeSettings(): Boolean {
+        val candidates = listOf(
+            Intent(Settings.ACTION_HOME_SETTINGS),
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        return candidates.any { intent ->
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            tryStartActivity(intent)
+        }
+    }
+
+    fun openAppInfo(packageName: String): Boolean {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return tryStartActivity(intent)
+    }
+
+    fun openStorageSettings(): Boolean {
+        val candidates = listOf(
+            Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
+            Intent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        return candidates.any { intent ->
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            tryStartActivity(intent)
+        }
+    }
+
+    fun openSystemSettings(): Boolean {
+        val intent = Intent(Settings.ACTION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return tryStartActivity(intent)
+    }
+
+    private fun tryStartActivity(intent: Intent): Boolean {
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isSystemApplication(appInfo: ApplicationInfo?): Boolean {
+        if (appInfo == null) return false
+        val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+        val isUpdatedSystem = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+        return isSystem || isUpdatedSystem
+    }
+
+    private fun queryActivitiesCompat(intent: Intent): List<ResolveInfo> {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun resolveActivityCompat(intent: Intent): ResolveInfo? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.resolveActivity(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+}

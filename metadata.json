@@ -1,0 +1,6 @@
+{
+  "name": "LiteTV Launcher 14",
+  "description": "Lightweight, fast Android 14 TV launcher with remote control navigation, recent apps shortcut, safe RAM & storage monitor, and easy return to the original launcher.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
