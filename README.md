@@ -48,7 +48,7 @@ A lightweight, minimal Android TV launcher built in Kotlin and Jetpack Compose f
 
 ## Automated GitHub Releases
 
-The included `.github/workflows/build-release.yml` workflow automatically runs unit tests and builds the APK on pushes to `main` and publishes a GitHub Release with downloadable `.apk` files on any `v*` tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`) or manual **Run workflow** trigger.
+The included `.github/workflows/build-release.yml` workflow automatically runs unit tests, builds the APK, and publishes a GitHub Release with downloadable `.apk` files on every push to `main`, any `v*` tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`), or a manual **Run workflow** trigger.
 
 To also attach a release-signed APK in CI, add these optional repository secrets in GitHub:
 - `RELEASE_KEYSTORE_BASE64` — Base64-encoded `.jks` keystore (`base64 -w 0 my-upload-key.jks`)
