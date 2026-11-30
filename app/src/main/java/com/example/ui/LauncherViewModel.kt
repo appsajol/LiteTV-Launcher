@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppIconCache
@@ -68,11 +69,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             defaultHomeSeed
         }
         val homeOrderIndex = activeHomePackageOrder.withIndex().associate { it.value to it.index }
+        val rowTwoOrderIndex = prefs.rowTwoAppPackages.withIndex().associate { it.value to it.index }
 
         val enrichedApps = apps.map { app ->
             app.copy(
                 isPinned = pinnedOrder.containsKey(app.packageName),
                 isInHomeDock = homeOrderIndex.containsKey(app.packageName),
+                isInRowTwo = rowTwoOrderIndex.containsKey(app.packageName),
                 lastLaunchedAt = recentMap[app.packageName] ?: 0L
             )
         }
@@ -80,17 +83,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val hiddenApps = enrichedApps.filter { prefs.hiddenPackages.contains(it.packageName) }
         val visibleAll = enrichedApps.filter { app ->
             !prefs.hiddenPackages.contains(app.packageName) &&
-                (prefs.showSystemApps || app.isTvNative || !app.isSystemApp || app.isInHomeDock)
+                (prefs.showSystemApps || app.isTvNative || !app.isSystemApp || app.isInHomeDock || app.isInRowTwo)
         }
 
-        val dockApps = enrichedApps
+        val favApps = enrichedApps
             .filter { !prefs.hiddenPackages.contains(it.packageName) && homeOrderIndex.containsKey(it.packageName) }
             .sortedBy { homeOrderIndex[it.packageName] ?: Int.MAX_VALUE }
 
-        // Split evenly across 2 clean rows at the bottom of the Home screen
-        val rowOneCount = (dockApps.size + 1) / 2
-        val dockRowOne = dockApps.take(rowOneCount)
-        val dockRowTwo = dockApps.drop(rowOneCount)
+        val rowTwoCustomApps = enrichedApps
+            .filter { !prefs.hiddenPackages.contains(it.packageName) && rowTwoOrderIndex.containsKey(it.packageName) }
+            .sortedBy { rowTwoOrderIndex[it.packageName] ?: Int.MAX_VALUE }
 
         val recentApps = enrichedApps
             .filter { !prefs.hiddenPackages.contains(it.packageName) && it.lastLaunchedAt > 0L }
@@ -111,8 +113,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         LauncherUiState(
             isLoading = ctrl.loading,
             allInstalledApps = enrichedApps.filterNot { prefs.hiddenPackages.contains(it.packageName) },
-            dockRowOneApps = dockRowOne,
-            dockRowTwoApps = dockRowTwo,
+            favRowApps = favApps,
+            rowTwoCustomApps = rowTwoCustomApps,
             allModalApps = modalApps,
             recentApps = recentApps,
             hiddenApps = hiddenApps,
@@ -139,9 +141,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val userFallback = apps.filter { !it.isTvNative && !it.isSystemApp }
         val combined = (tvFirst + userFallback).distinctBy { it.packageName }
         return if (combined.isNotEmpty()) {
-            combined.take(10).map { it.packageName }
+            combined.take(6).map { it.packageName }
         } else {
-            apps.take(10).map { it.packageName }
+            apps.take(6).map { it.packageName }
         }
     }
 
@@ -224,16 +226,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun toggleRowTwoApp(packageName: String) {
+        viewModelScope.launch {
+            prefsRepo.toggleRowTwoApp(packageName)
+        }
+    }
+
     fun resetHomeAppsToAuto() {
         viewModelScope.launch {
             prefsRepo.resetHomeAppsToAuto()
             statusNotice.value = "Home rows reset to automatic TV apps"
-        }
-    }
-
-    fun togglePin(packageName: String) {
-        viewModelScope.launch {
-            prefsRepo.togglePin(packageName)
         }
     }
 
@@ -264,6 +266,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (!ok) {
             statusNotice.value = "HDMI $portNumber is restricted by TV firmware — use remote Input/Source"
         }
+    }
+
+    fun createRequestHomeRoleIntent(): Intent? = packageRepo.createRequestHomeRoleIntent()
+
+    fun onHomeRoleResult() {
+        refreshHealthAndLaunchers()
+    }
+
+    fun showNotice(message: String) {
+        statusNotice.value = message
     }
 
     fun launchOriginalHome(homeApp: HomeAppInfo) {

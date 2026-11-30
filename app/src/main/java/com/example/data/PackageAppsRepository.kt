@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -69,7 +70,18 @@ class PackageAppsRepository(private val context: Context) {
         }
         val defaultResolve = resolveActivityCompat(homeIntent)
         val defaultPkg = defaultResolve?.activityInfo?.packageName
-        val isLiteTvDefault = defaultPkg == ownPackage
+
+        val holdsHomeRole = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                roleManager?.isRoleHeld(RoleManager.ROLE_HOME) == true
+            } catch (_: Exception) {
+                false
+            }
+        } else {
+            false
+        }
+        val isLiteTvDefault = holdsHomeRole || (defaultPkg == ownPackage)
 
         val allHomes = queryActivitiesCompat(homeIntent)
         val others = allHomes.mapNotNull { info ->
@@ -86,6 +98,26 @@ class PackageAppsRepository(private val context: Context) {
         }.distinctBy { "${it.packageName}/${it.activityName}" }
 
         others to isLiteTvDefault
+    }
+
+    /**
+     * Returns an Android 10+ (including Android 14) native system prompt Intent to set LiteTV
+     * as the default Home role holder when available and not already held.
+     */
+    fun createRequestHomeRoleIntent(): Intent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return try {
+            val roleManager = context.getSystemService(RoleManager::class.java) ?: return null
+            if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            ) {
+                roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun launchApp(app: TvAppInfo): Boolean {
@@ -147,11 +179,6 @@ class PackageAppsRepository(private val context: Context) {
         }
     }
 
-    /**
-     * Attempts to switch directly to HDMI 1 or HDMI 2 using the standard Android TV Input Framework
-     * (TvInputManager + TvContract passthrough URI). Falls back cleanly if the TV firmware does not
-     * expose HDMI passthrough inputs to third-party launchers.
-     */
     fun switchToHdmiInput(portNumber: Int): Boolean {
         try {
             val tvInputManager = context.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
@@ -186,7 +213,6 @@ class PackageAppsRepository(private val context: Context) {
             // TvInputManager or passthrough URI unavailable on this device
         }
 
-        // Fallback: Try standard Android TV Channels URI so user lands on TV Inputs if supported
         val channelsIntent = Intent(Intent.ACTION_VIEW, TvContract.Channels.CONTENT_URI).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

@@ -22,6 +22,7 @@ class LauncherPreferencesRepository(private val context: Context) {
     private object Keys {
         val HOME_APPS_CSV = stringPreferencesKey("home_apps_csv")
         val HAS_CUSTOMIZED_HOME = booleanPreferencesKey("has_customized_home")
+        val ROW_TWO_APPS_CSV = stringPreferencesKey("row_two_apps_csv")
         val PINNED_PACKAGES = stringPreferencesKey("pinned_packages_csv")
         val RECENT_ENTRIES = stringPreferencesKey("recent_entries_csv")
         val HIDDEN_PACKAGES = stringSetPreferencesKey("hidden_packages")
@@ -32,17 +33,9 @@ class LauncherPreferencesRepository(private val context: Context) {
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = context.launcherDataStore.data.map { prefs ->
-        val homeApps = prefs[Keys.HOME_APPS_CSV]
-            ?.split(",")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?: emptyList()
-
-        val pinned = prefs[Keys.PINNED_PACKAGES]
-            ?.split(",")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?: emptyList()
+        val homeApps = parseCsv(prefs[Keys.HOME_APPS_CSV])
+        val rowTwoApps = parseCsv(prefs[Keys.ROW_TWO_APPS_CSV])
+        val pinned = parseCsv(prefs[Keys.PINNED_PACKAGES])
 
         val recent = prefs[Keys.RECENT_ENTRIES]
             ?.split(",")
@@ -62,6 +55,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         LauncherPreferences(
             homeAppPackages = homeApps,
             hasCustomizedHome = prefs[Keys.HAS_CUSTOMIZED_HOME] ?: false,
+            rowTwoAppPackages = rowTwoApps,
             pinnedPackages = pinned,
             recentEntries = recent,
             hiddenPackages = prefs[Keys.HIDDEN_PACKAGES] ?: emptySet(),
@@ -101,10 +95,23 @@ class LauncherPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun toggleRowTwoApp(packageName: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = parseCsv(prefs[Keys.ROW_TWO_APPS_CSV]).toMutableList()
+            if (current.contains(packageName)) {
+                current.remove(packageName)
+            } else {
+                current.add(packageName)
+            }
+            prefs[Keys.ROW_TWO_APPS_CSV] = current.distinct().joinToString(",")
+        }
+    }
+
     suspend fun resetHomeAppsToAuto() {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.HAS_CUSTOMIZED_HOME] = false
             prefs.remove(Keys.HOME_APPS_CSV)
+            prefs.remove(Keys.ROW_TWO_APPS_CSV)
         }
     }
 
@@ -113,23 +120,16 @@ class LauncherPreferencesRepository(private val context: Context) {
         initialSeed: List<String>
     ): MutableList<String> {
         val customized = prefs[Keys.HAS_CUSTOMIZED_HOME] ?: false
-        val saved = prefs[Keys.HOME_APPS_CSV]
-            ?.split(",")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            .orEmpty()
+        val saved = parseCsv(prefs[Keys.HOME_APPS_CSV])
         return if (customized) saved.toMutableList() else initialSeed.toMutableList()
     }
 
+    private fun parseCsv(raw: String?): List<String> =
+        raw?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+
     suspend fun togglePin(packageName: String) {
         context.launcherDataStore.edit { prefs ->
-            val current = prefs[Keys.PINNED_PACKAGES]
-                ?.split(",")
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                ?.toMutableList()
-                ?: mutableListOf()
-
+            val current = parseCsv(prefs[Keys.PINNED_PACKAGES]).toMutableList()
             if (current.contains(packageName)) {
                 current.remove(packageName)
             } else {

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -257,22 +258,25 @@ private fun DialogActionRow(
 @Composable
 fun EditHomeAppsDialog(
     allApps: List<TvAppInfo>,
-    dockAppsOrdered: List<TvAppInfo>,
+    favAppsOrdered: List<TvAppInfo>,
+    rowTwoAppsOrdered: List<TvAppInfo>,
     iconCache: AppIconCache,
-    onToggleHomeApp: (String) -> Unit,
-    onMoveHomeApp: (String, Int) -> Unit,
+    onToggleFavApp: (String) -> Unit,
+    onMoveFavApp: (String, Int) -> Unit,
+    onToggleRowTwoApp: (String) -> Unit,
     onResetAuto: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val dockPackages = dockAppsOrdered.mapTo(HashSet()) { it.packageName }
-    val otherApps = allApps.filterNot { dockPackages.contains(it.packageName) }
+    val favPackages = favAppsOrdered.mapTo(HashSet()) { it.packageName }
+    val rowTwoPackages = rowTwoAppsOrdered.mapTo(HashSet()) { it.packageName }
+    val otherApps = allApps.filterNot { favPackages.contains(it.packageName) }
 
     LiteTvModalDialog(
         title = "Edit Home Screen Apps",
-        subtitle = "${dockAppsOrdered.size} selected across 2 bottom rows",
+        subtitle = "${favAppsOrdered.size} in Fav Apps • ${rowTwoAppsOrdered.size} in Tools Row",
         icon = Icons.Filled.Edit,
         iconTint = TealGlow,
-        maxWidthDp = 640,
+        maxWidthDp = 660,
         scrollableBody = false,
         onDismiss = onDismiss
     ) {
@@ -282,25 +286,27 @@ fun EditHomeAppsDialog(
                 .fillMaxWidth()
                 .weight(1f, fill = false)
         ) {
-            if (dockAppsOrdered.isNotEmpty()) {
+            if (favAppsOrdered.isNotEmpty()) {
                 item {
                     Text(
-                        text = "Selected for Home Rows (Row 1 & Row 2)",
+                        text = "Row 1 — Fav Apps (Tap to remove, arrows to reorder)",
                         style = MaterialTheme.typography.labelLarge,
                         color = TealGlow
                     )
                 }
                 items(
-                    items = dockAppsOrdered,
+                    items = favAppsOrdered,
                     key = { "selected_${it.packageName}" }
                 ) { app ->
                     EditHomeAppRow(
                         app = app,
-                        isSelected = true,
+                        isSelectedInFav = true,
+                        isSelectedInRowTwo = rowTwoPackages.contains(app.packageName),
                         iconCache = iconCache,
-                        onToggle = { onToggleHomeApp(app.packageName) },
-                        onMoveUp = { onMoveHomeApp(app.packageName, -1) },
-                        onMoveDown = { onMoveHomeApp(app.packageName, +1) }
+                        onToggleFav = { onToggleFavApp(app.packageName) },
+                        onToggleRowTwo = { onToggleRowTwoApp(app.packageName) },
+                        onMoveUp = { onMoveFavApp(app.packageName, -1) },
+                        onMoveDown = { onMoveFavApp(app.packageName, +1) }
                     )
                 }
             }
@@ -309,7 +315,7 @@ fun EditHomeAppsDialog(
                 item {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Available Apps (Select to add)",
+                        text = "All Other Apps (Check to add to Fav Apps or star for Row 2)",
                         style = MaterialTheme.typography.labelLarge,
                         color = TextSecondary
                     )
@@ -320,9 +326,11 @@ fun EditHomeAppsDialog(
                 ) { app ->
                     EditHomeAppRow(
                         app = app,
-                        isSelected = false,
+                        isSelectedInFav = false,
+                        isSelectedInRowTwo = rowTwoPackages.contains(app.packageName),
                         iconCache = iconCache,
-                        onToggle = { onToggleHomeApp(app.packageName) },
+                        onToggleFav = { onToggleFavApp(app.packageName) },
+                        onToggleRowTwo = { onToggleRowTwoApp(app.packageName) },
                         onMoveUp = null,
                         onMoveDown = null
                     )
@@ -344,9 +352,11 @@ fun EditHomeAppsDialog(
 @Composable
 private fun EditHomeAppRow(
     app: TvAppInfo,
-    isSelected: Boolean,
+    isSelectedInFav: Boolean,
+    isSelectedInRowTwo: Boolean,
     iconCache: AppIconCache,
-    onToggle: () -> Unit,
+    onToggleFav: () -> Unit,
+    onToggleRowTwo: () -> Unit,
     onMoveUp: (() -> Unit)?,
     onMoveDown: (() -> Unit)?
 ) {
@@ -368,9 +378,9 @@ private fun EditHomeAppRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         TvFocusableCard(
-            onClick = onToggle,
+            onClick = onToggleFav,
             shape = RoundedCornerShape(14.dp),
-            containerColor = if (isSelected) ObsidianElevated else ObsidianVoid.copy(alpha = 0.6f),
+            containerColor = if (isSelectedInFav) ObsidianElevated else ObsidianVoid.copy(alpha = 0.6f),
             focusedScale = 1.02f,
             modifier = Modifier
                 .weight(1f)
@@ -383,9 +393,9 @@ private fun EditHomeAppRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                    contentDescription = if (isSelected) "Selected" else "Not selected",
-                    tint = if (isSelected) CyanAccent else TextMuted,
+                    imageVector = if (isSelectedInFav) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                    contentDescription = if (isSelectedInFav) "In Fav Apps" else "Not in Fav Apps",
+                    tint = if (isSelectedInFav) CyanAccent else TextMuted,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
@@ -427,7 +437,25 @@ private fun EditHomeAppRow(
             }
         }
 
-        if (isSelected && onMoveUp != null && onMoveDown != null) {
+        // Toggle into Row 2 (Tools row)
+        TvFocusableCard(
+            onClick = onToggleRowTwo,
+            shape = RoundedCornerShape(12.dp),
+            containerColor = if (isSelectedInRowTwo) TealGlow.copy(alpha = 0.22f) else ObsidianElevated,
+            minHeight = 48.dp,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Box(modifier = Modifier.align(Alignment.Center)) {
+                Icon(
+                    imageVector = Icons.Filled.Star,
+                    contentDescription = "Toggle in Row 2",
+                    tint = if (isSelectedInRowTwo) TealGlow else TextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        if (isSelectedInFav && onMoveUp != null && onMoveDown != null) {
             TvFocusableCard(
                 onClick = onMoveUp,
                 shape = RoundedCornerShape(12.dp),
@@ -476,7 +504,7 @@ fun AllAppsDialog(
     onDismiss: () -> Unit
 ) {
     LiteTvModalDialog(
-        title = "All Installed Apps",
+        title = "My Apps",
         subtitle = "${apps.size} apps • Long-press or Menu key to add to Home",
         icon = Icons.Filled.Apps,
         iconTint = CyanAccent,
@@ -718,29 +746,35 @@ private fun MetricBarCard(
 fun SwitchLauncherDialog(
     otherLaunchers: List<HomeAppInfo>,
     isLiteTvDefaultHome: Boolean,
+    onRequestSetLiteTvDefault: () -> Unit,
     onLaunchOriginal: (HomeAppInfo) -> Unit,
     onOpenHomeSettings: () -> Unit,
     onOpenOwnAppInfo: () -> Unit,
     onDismiss: () -> Unit
 ) {
     LiteTvModalDialog(
-        title = "Switch Back to Original Launcher",
+        title = "Default TV Launcher",
         subtitle = if (isLiteTvDefaultHome) {
             "LiteTV Launcher 14 is currently your default Home"
         } else {
-            "Choose a launcher to open or change default Home"
+            "Stock TV launcher is currently handling the Home button"
         },
         icon = Icons.Filled.Home,
         iconTint = TealGlow,
         onDismiss = onDismiss
     ) {
-        if (otherLaunchers.isEmpty()) {
-            Text(
-                text = "No alternate Home launchers were reported directly. Use Android Default Home Settings below to switch back to your TV's built-in launcher.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
+        if (!isLiteTvDefaultHome) {
+            DialogActionRow(
+                title = "Set LiteTV Launcher 14 as Default Home",
+                subtitle = "Keep LiteTV active when pressing the remote's Home button",
+                icon = Icons.Filled.CheckCircle,
+                iconTint = EmeraldOk,
+                testTag = "set_litetv_default_home",
+                onClick = onRequestSetLiteTvDefault
             )
-        } else {
+        }
+
+        if (otherLaunchers.isNotEmpty()) {
             otherLaunchers.forEach { home ->
                 DialogActionRow(
                     title = "Open ${home.label}",
@@ -758,8 +792,8 @@ fun SwitchLauncherDialog(
         }
 
         DialogActionRow(
-            title = "Change Default Home App",
-            subtitle = "Opens Android Default Home settings to restore your stock launcher",
+            title = "Change Default Home App (Android Settings)",
+            subtitle = "Choose LiteTV or restore your original TV launcher",
             icon = Icons.Filled.Settings,
             iconTint = CyanAccent,
             testTag = "open_default_home_settings",
@@ -768,7 +802,7 @@ fun SwitchLauncherDialog(
 
         DialogActionRow(
             title = "LiteTV App Info (Clear Defaults)",
-            subtitle = "Fallback if your TV firmware hides Default Home settings",
+            subtitle = "Fallback if TV firmware hides Default Home settings",
             icon = Icons.Filled.Info,
             iconTint = TextSecondary,
             testTag = "open_own_app_info",
@@ -828,7 +862,8 @@ fun RecentAppsDialog(
 fun AppActionsDialog(
     app: TvAppInfo,
     onLaunch: () -> Unit,
-    onToggleHomeDock: () -> Unit,
+    onToggleFavApps: () -> Unit,
+    onToggleRowTwo: () -> Unit,
     onToggleHidden: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onDismiss: () -> Unit
@@ -850,19 +885,31 @@ fun AppActionsDialog(
         )
 
         DialogActionRow(
-            title = if (app.isInHomeDock) "Remove from Home Rows" else "Add to Home Rows",
-            subtitle = if (app.isInHomeDock) "Hide from the two bottom Home rows" else "Show in your customizable bottom Home rows",
+            title = if (app.isInHomeDock) "Remove from Fav Apps (Row 1)" else "Add to Fav Apps (Row 1)",
+            subtitle = if (app.isInHomeDock) "Remove from the big square Fav Apps row" else "Show in your big square Fav Apps row",
             icon = Icons.Filled.Edit,
             iconTint = CyanAccent,
             testTag = "action_toggle_home_dock",
             onClick = {
-                onToggleHomeDock()
+                onToggleFavApps()
                 onDismiss()
             }
         )
 
         DialogActionRow(
-            title = "Hide from All Apps",
+            title = if (app.isInRowTwo) "Remove from Tools Row (Row 2)" else "Add to Tools Row (Row 2)",
+            subtitle = if (app.isInRowTwo) "Remove from the bottom Tools row" else "Pin alongside Tools in the second bottom row",
+            icon = Icons.Filled.Star,
+            iconTint = TealGlow,
+            testTag = "action_toggle_row_two",
+            onClick = {
+                onToggleRowTwo()
+                onDismiss()
+            }
+        )
+
+        DialogActionRow(
+            title = "Hide from My Apps",
             subtitle = "You can restore hidden apps anytime in Settings",
             icon = Icons.Filled.VisibilityOff,
             iconTint = AmberNotice,
@@ -885,6 +932,8 @@ fun AppActionsDialog(
 fun LauncherSettingsDialog(
     preferences: LauncherPreferences,
     hiddenApps: List<TvAppInfo>,
+    isLiteTvDefaultHome: Boolean,
+    onRequestSetLiteTvDefault: () -> Unit,
     onOpenEditHomeApps: () -> Unit,
     onOpenAllApps: () -> Unit,
     onOpenRecentApps: () -> Unit,
@@ -907,9 +956,20 @@ fun LauncherSettingsDialog(
         iconTint = CyanAccent,
         onDismiss = onDismiss
     ) {
+        if (!isLiteTvDefaultHome) {
+            DialogActionRow(
+                title = "Set LiteTV as Default Home",
+                subtitle = "Stop the remote Home button from opening the stock launcher",
+                icon = Icons.Filled.CheckCircle,
+                iconTint = EmeraldOk,
+                testTag = "settings_set_default_home",
+                onClick = onRequestSetLiteTvDefault
+            )
+        }
+
         DialogActionRow(
-            title = "Edit Home Screen Apps (2 Rows)",
-            subtitle = "Choose and reorder which apps appear on Home",
+            title = "Edit Home Screen Apps",
+            subtitle = "Choose and reorder apps in Fav Apps & Tools rows",
             icon = Icons.Filled.Edit,
             iconTint = TealGlow,
             testTag = "settings_edit_home_apps",
@@ -917,7 +977,7 @@ fun LauncherSettingsDialog(
         )
 
         DialogActionRow(
-            title = "All Installed Apps",
+            title = "My Apps (All Installed)",
             subtitle = "Browse and search every app on your TV",
             icon = Icons.Filled.Apps,
             iconTint = CyanAccent,
@@ -953,8 +1013,8 @@ fun LauncherSettingsDialog(
         )
 
         DialogActionRow(
-            title = "Switch Back to Original Launcher",
-            subtitle = "Return to your TV's built-in launcher or change default Home",
+            title = "Default Launcher / Original TV",
+            subtitle = "Switch back to your original launcher or change default Home",
             icon = Icons.Filled.Home,
             iconTint = TealGlow,
             testTag = "settings_switch_launcher",
@@ -983,8 +1043,8 @@ fun LauncherSettingsDialog(
         )
 
         SettingsToggleRow(
-            title = "Show System Utilities in All Apps",
-            subtitle = "Include pre-installed system tools inside All Apps",
+            title = "Show System Utilities in My Apps",
+            subtitle = "Include pre-installed system tools inside My Apps",
             checked = preferences.showSystemApps,
             testTag = "toggle_system_apps",
             onCheckedChange = onToggleShowSystemApps
@@ -1000,7 +1060,7 @@ fun LauncherSettingsDialog(
 
         SettingsToggleRow(
             title = "Compact App Logos",
-            subtitle = "Slightly smaller cards to fit more apps in view",
+            subtitle = "Slightly smaller cards to fit more apps on screen",
             checked = preferences.compactGrid,
             testTag = "toggle_compact_grid",
             onCheckedChange = onToggleCompactGrid

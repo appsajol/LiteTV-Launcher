@@ -11,6 +11,7 @@ data class TvAppInfo(
     val isSystemApp: Boolean,
     val isPinned: Boolean = false,
     val isInHomeDock: Boolean = false,
+    val isInRowTwo: Boolean = false,
     val lastLaunchedAt: Long = 0L
 )
 
@@ -52,6 +53,7 @@ data class RecentLaunchEntry(
 data class LauncherPreferences(
     val homeAppPackages: List<String> = emptyList(),
     val hasCustomizedHome: Boolean = false,
+    val rowTwoAppPackages: List<String> = emptyList(),
     val pinnedPackages: List<String> = emptyList(),
     val recentEntries: List<RecentLaunchEntry> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
@@ -82,8 +84,8 @@ sealed interface ActiveOverlay {
 data class LauncherUiState(
     val isLoading: Boolean = true,
     val allInstalledApps: List<TvAppInfo> = emptyList(),
-    val dockRowOneApps: List<TvAppInfo> = emptyList(),
-    val dockRowTwoApps: List<TvAppInfo> = emptyList(),
+    val favRowApps: List<TvAppInfo> = emptyList(),
+    val rowTwoCustomApps: List<TvAppInfo> = emptyList(),
     val allModalApps: List<TvAppInfo> = emptyList(),
     val recentApps: List<TvAppInfo> = emptyList(),
     val hiddenApps: List<TvAppInfo> = emptyList(),

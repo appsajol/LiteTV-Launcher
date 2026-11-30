@@ -34,15 +34,19 @@ A lightweight, minimal Android TV launcher built in Kotlin and Jetpack Compose f
 
 ---
 
-## Setting as Default TV Home (and Switching Back)
+## Setting as Default TV Home (and Stopping the Stock Launcher from Returning)
 
-1. Press the **Home** button on your TV remote, or open **Settings > Apps > Default apps > Home app**, and choose **LiteTV Launcher 14**.
-2. **To switch back anytime:** Select the **Original Launcher** button in the top-right bar of LiteTV Launcher 14 to open your original TV launcher or jump directly to **Default Home App** settings.
-3. *(Optional ADB tip for restricted TV firmware)*:
+On Android 14 Smart TVs, simply opening a launcher from the app drawer does not override the remote's **Home** button until Android's `HOME` role is assigned to **LiteTV Launcher 14**:
+
+1. Inside LiteTV Launcher 14, open **Set Default** (or **Gear > Set LiteTV as Default Home**) and confirm **Always** / **Set as default**.
+2. **To switch back anytime:** Select **Original TV** (or **Gear > Default Launcher / Original TV**) to return to your stock TV launcher or change the default Home app.
+3. **If your MME / Android 14 TV firmware still reverts to the stock launcher when pressing Home:**
+   Some TV manufacturers lock the Home role or hide the Default Home chooser in Settings. Run this once over ADB from a PC/phone:
    ```bash
-   # Open Home chooser or restore default launcher via ADB if your TV hides Home settings
+   adb connect <TV_IP_ADDRESS>:5555
    adb shell cmd role add-role-holder android.app.role.HOME com.aistudio.litetvlauncher.qvmpkx
    ```
+   *(If the firmware still overrides `HOME`, check the stock launcher package name via `adb shell cmd package resolve-activity -c android.intent.category.HOME -a android.intent.action.MAIN` and disable/re-enable it safely with `adb shell pm disable-user --user 0 <stock_launcher_pkg>`.)*
 
 ---
 

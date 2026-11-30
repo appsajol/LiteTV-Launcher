@@ -1,6 +1,8 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -12,10 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,19 +22,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,8 +48,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AppIconCache
 import com.example.model.ActiveOverlay
@@ -61,25 +58,22 @@ import com.example.model.TimeOfDayPeriod
 import com.example.ui.components.AllAppsDialog
 import com.example.ui.components.AppActionsDialog
 import com.example.ui.components.EditHomeAppsDialog
-import com.example.ui.components.HomeDockAppCard
+import com.example.ui.components.FavAddSquareTile
+import com.example.ui.components.FavSquareAppTile
 import com.example.ui.components.LauncherSettingsDialog
 import com.example.ui.components.RecentAppsDialog
 import com.example.ui.components.SwitchLauncherDialog
 import com.example.ui.components.SystemHealthDialog
+import com.example.ui.components.ToolsCustomAppWideTile
+import com.example.ui.components.ToolsWideTile
 import com.example.ui.components.TopControlBar
-import com.example.ui.components.TvFocusableCard
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.ObsidianElevated
-import com.example.ui.theme.ObsidianOutline
-import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianVoid
-import com.example.ui.theme.TealGlow
 import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import java.util.Calendar
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LauncherScreen(
     uiState: LauncherUiState,
@@ -89,6 +83,25 @@ fun LauncherScreen(
     BackHandler(enabled = true) {
         if (uiState.activeOverlay != ActiveOverlay.None) {
             viewModel.dismissOverlay()
+        }
+    }
+
+    val homeRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.onHomeRoleResult()
+    }
+
+    val triggerSetDefaultHome: () -> Unit = {
+        val roleIntent = viewModel.createRequestHomeRoleIntent()
+        if (roleIntent != null) {
+            try {
+                homeRoleLauncher.launch(roleIntent)
+            } catch (_: Exception) {
+                viewModel.openHomeSettings()
+            }
+        } else {
+            viewModel.openHomeSettings()
         }
     }
 
@@ -122,7 +135,7 @@ fun LauncherScreen(
         !uiState.preferences.showAmbientArt -> ObsidianVoid
         timePeriod == TimeOfDayPeriod.MORNING -> Color(0xFF1F2235)
         timePeriod == TimeOfDayPeriod.MIDDAY -> Color(0xFF0C2338)
-        else -> Color(0xFF0D2142) // Evening & Night: calm light-blue sapphire
+        else -> Color(0xFF0D2142)
     }
     val targetMidColor = when {
         !uiState.preferences.showAmbientArt -> ObsidianVoid
@@ -181,18 +194,18 @@ fun LauncherScreen(
             val isWideLayout = maxWidth >= 840.dp
             val isMediumLayout = maxWidth >= 600.dp
             val horizontalPad = when {
-                isWideLayout -> 40.dp
-                isMediumLayout -> 24.dp
+                isWideLayout -> 42.dp
+                isMediumLayout -> 26.dp
                 else -> 16.dp
             }
-            val rowSpacing = if (uiState.preferences.compactGrid) 12.dp else 16.dp
-            val cardSpacing = if (uiState.preferences.compactGrid) 12.dp else 16.dp
+            val tileSpacing = if (uiState.preferences.compactGrid) 14.dp else 18.dp
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = horizontalPad, vertical = 22.dp)
             ) {
+                // Only Top Control Bar (Clock/Date/Greeting + HDMI 1/2, Wi-Fi, Gear, RAM status)
                 TopControlBar(
                     currentTimeMillis = currentTimeMillis,
                     healthInfo = uiState.healthInfo,
@@ -205,7 +218,7 @@ fun LauncherScreen(
                     onOpenSystemHealth = { viewModel.openOverlay(ActiveOverlay.SystemHealth) }
                 )
 
-                // Open calm breathing space in the middle of the TV display
+                // Serene open space showing the time-of-day gradient
                 Spacer(modifier = Modifier.weight(1f))
 
                 if (uiState.isLoading) {
@@ -218,119 +231,135 @@ fun LauncherScreen(
                         CircularProgressIndicator(color = CyanAccent)
                     }
                 } else {
-                    // Minimal Action Strip above the 2 Editable App Rows
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    // Row 1: "Fav Apps" — Big square app logos + Big "+" button
+                    Text(
+                        text = "Fav Apps",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
+                    )
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(tileSpacing),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_dock_row_1")
                     ) {
-                        DockActionPill(
-                            label = "Edit Apps",
-                            icon = Icons.Filled.Edit,
-                            iconTint = TealGlow,
-                            onClick = { viewModel.openOverlay(ActiveOverlay.EditHomeApps) },
-                            modifier = Modifier.testTag("edit_home_apps_pill")
-                        )
-                        DockActionPill(
-                            label = if (uiState.recentApps.isNotEmpty()) "Recent (${uiState.recentApps.size})" else "Recent",
-                            icon = Icons.Filled.History,
-                            iconTint = CyanAccent,
-                            onClick = { viewModel.openOverlay(ActiveOverlay.RecentApps) },
-                            modifier = Modifier.testTag("recent_apps_pill")
-                        )
-                        DockActionPill(
-                            label = "All Apps",
-                            icon = Icons.Filled.Apps,
-                            iconTint = TextPrimary,
-                            onClick = { viewModel.openOverlay(ActiveOverlay.AllApps) },
-                            modifier = Modifier.testTag("all_apps_pill")
-                        )
-                        DockActionPill(
-                            label = "Original Launcher",
-                            icon = Icons.Filled.Home,
-                            iconTint = TealGlow,
-                            onClick = { viewModel.openOverlay(ActiveOverlay.SwitchLauncher) },
-                            modifier = Modifier.testTag("switch_launcher_pill")
-                        )
+                        items(
+                            items = uiState.favRowApps,
+                            key = { "fav_${it.packageName}" }
+                        ) { app ->
+                            FavSquareAppTile(
+                                app = app,
+                                iconCache = iconCache,
+                                compact = uiState.preferences.compactGrid,
+                                isWideScreen = isWideLayout,
+                                onLaunch = { viewModel.launchApp(app) },
+                                onOpenMenu = { viewModel.openAppActions(app) }
+                            )
+                        }
+
+                        item(key = "fav_add_button") {
+                            FavAddSquareTile(
+                                compact = uiState.preferences.compactGrid,
+                                isWideScreen = isWideLayout,
+                                onClick = { viewModel.openOverlay(ActiveOverlay.EditHomeApps) }
+                            )
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(if (isWideLayout) 24.dp else 18.dp))
 
-                    val combinedDockApps = uiState.dockRowOneApps + uiState.dockRowTwoApps
-                    if (combinedDockApps.isEmpty()) {
-                        TvFocusableCard(
-                            onClick = { viewModel.openOverlay(ActiveOverlay.EditHomeApps) },
-                            shape = RoundedCornerShape(18.dp),
-                            containerColor = ObsidianSurface.copy(alpha = 0.65f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(22.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Filled.Edit, contentDescription = null, tint = TealGlow)
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "Select apps to show in your 2 Home rows",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TextPrimary
-                                )
-                            }
-                        }
-                    } else {
-                        // Bottom Row 1 of Large Un-squished App Logos
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(cardSpacing),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("home_dock_row_1")
-                        ) {
-                            items(
-                                items = uiState.dockRowOneApps,
-                                key = { "row1_${it.packageName}" }
-                            ) { app ->
-                                HomeDockAppCard(
-                                    app = app,
-                                    iconCache = iconCache,
-                                    compact = uiState.preferences.compactGrid,
-                                    isWideScreen = isWideLayout,
-                                    onLaunch = { viewModel.launchApp(app) },
-                                    onOpenMenu = { viewModel.openAppActions(app) }
-                                )
-                            }
+                    // Row 2: "Tools" — Big wide tiles matching reference photo + optional custom Row 2 apps
+                    Text(
+                        text = "Tools",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
+                    )
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(tileSpacing),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_dock_row_2")
+                    ) {
+                        item(key = "tool_my_apps") {
+                            ToolsWideTile(
+                                label = "My Apps",
+                                icon = Icons.Filled.Apps,
+                                tintColor = Color(0xFF938148),
+                                compact = uiState.preferences.compactGrid,
+                                isWideScreen = isWideLayout,
+                                onClick = { viewModel.openOverlay(ActiveOverlay.AllApps) },
+                                modifier = Modifier.testTag("all_apps_pill")
+                            )
                         }
 
-                        if (uiState.dockRowTwoApps.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(rowSpacing))
+                        items(
+                            items = uiState.rowTwoCustomApps,
+                            key = { "row2_${it.packageName}" }
+                        ) { app ->
+                            ToolsCustomAppWideTile(
+                                app = app,
+                                iconCache = iconCache,
+                                compact = uiState.preferences.compactGrid,
+                                isWideScreen = isWideLayout,
+                                onLaunch = { viewModel.launchApp(app) },
+                                onOpenMenu = { viewModel.openAppActions(app) }
+                            )
+                        }
 
-                            // Bottom Row 2 of Large Un-squished App Logos
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(cardSpacing),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("home_dock_row_2")
-                            ) {
-                                items(
-                                    items = uiState.dockRowTwoApps,
-                                    key = { "row2_${it.packageName}" }
-                                ) { app ->
-                                    HomeDockAppCard(
-                                        app = app,
-                                        iconCache = iconCache,
-                                        compact = uiState.preferences.compactGrid,
-                                        isWideScreen = isWideLayout,
-                                        onLaunch = { viewModel.launchApp(app) },
-                                        onOpenMenu = { viewModel.openAppActions(app) }
-                                    )
-                                }
-                            }
+                        item(key = "tool_recent") {
+                            ToolsWideTile(
+                                label = if (uiState.recentApps.isNotEmpty()) "Recent (${uiState.recentApps.size})" else "Recent",
+                                icon = Icons.Filled.History,
+                                tintColor = Color(0xFF9E1F2A),
+                                compact = uiState.preferences.compactGrid,
+                                isWideScreen = isWideLayout,
+                                onClick = { viewModel.openOverlay(ActiveOverlay.RecentApps) },
+                                modifier = Modifier.testTag("recent_apps_pill")
+                            )
+                        }
+
+                        item(key = "tool_ram_storage") {
+                            ToolsWideTile(
+                                label = "RAM & Storage",
+                                icon = Icons.Filled.Memory,
+                                tintColor = Color(0xFF285F6B),
+                                compact = uiState.preferences.compactGrid,
+                                isWideScreen = isWideLayout,
+                                onClick = { viewModel.openOverlay(ActiveOverlay.SystemHealth) },
+                                modifier = Modifier.testTag("tools_health_tile")
+                            )
+                        }
+
+                        item(key = "tool_default_tv") {
+                            ToolsWideTile(
+                                label = if (uiState.isLiteTvDefaultHome) "Original TV" else "Set Default",
+                                icon = Icons.Filled.Home,
+                                tintColor = Color(0xFF3E4A6B),
+                                compact = uiState.preferences.compactGrid,
+                                isWideScreen = isWideLayout,
+                                onClick = { viewModel.openOverlay(ActiveOverlay.SwitchLauncher) },
+                                modifier = Modifier.testTag("switch_launcher_pill")
+                            )
+                        }
+
+                        item(key = "tool_settings") {
+                            ToolsWideTile(
+                                label = "Settings",
+                                icon = Icons.Filled.Settings,
+                                tintColor = Color(0xFF0A439B),
+                                compact = uiState.preferences.compactGrid,
+                                isWideScreen = isWideLayout,
+                                onClick = { viewModel.openOverlay(ActiveOverlay.Settings) },
+                                modifier = Modifier.testTag("tools_settings_tile")
+                            )
                         }
                     }
                 }
@@ -366,10 +395,12 @@ fun LauncherScreen(
             ActiveOverlay.None -> Unit
             ActiveOverlay.EditHomeApps -> EditHomeAppsDialog(
                 allApps = uiState.allInstalledApps,
-                dockAppsOrdered = uiState.dockRowOneApps + uiState.dockRowTwoApps,
+                favAppsOrdered = uiState.favRowApps,
+                rowTwoAppsOrdered = uiState.rowTwoCustomApps,
                 iconCache = iconCache,
-                onToggleHomeApp = { viewModel.toggleHomeApp(it) },
-                onMoveHomeApp = { pkg, delta -> viewModel.moveHomeApp(pkg, delta) },
+                onToggleFavApp = { viewModel.toggleHomeApp(it) },
+                onMoveFavApp = { pkg, delta -> viewModel.moveHomeApp(pkg, delta) },
+                onToggleRowTwoApp = { viewModel.toggleRowTwoApp(it) },
                 onResetAuto = { viewModel.resetHomeAppsToAuto() },
                 onDismiss = { viewModel.dismissOverlay() }
             )
@@ -393,6 +424,7 @@ fun LauncherScreen(
             ActiveOverlay.SwitchLauncher -> SwitchLauncherDialog(
                 otherLaunchers = uiState.otherLaunchers,
                 isLiteTvDefaultHome = uiState.isLiteTvDefaultHome,
+                onRequestSetLiteTvDefault = triggerSetDefaultHome,
                 onLaunchOriginal = { viewModel.launchOriginalHome(it) },
                 onOpenHomeSettings = { viewModel.openHomeSettings() },
                 onOpenOwnAppInfo = { viewModel.openOwnAppInfo() },
@@ -408,6 +440,8 @@ fun LauncherScreen(
             ActiveOverlay.Settings -> LauncherSettingsDialog(
                 preferences = uiState.preferences,
                 hiddenApps = uiState.hiddenApps,
+                isLiteTvDefaultHome = uiState.isLiteTvDefaultHome,
+                onRequestSetLiteTvDefault = triggerSetDefaultHome,
                 onOpenEditHomeApps = { viewModel.openOverlay(ActiveOverlay.EditHomeApps) },
                 onOpenAllApps = { viewModel.openOverlay(ActiveOverlay.AllApps) },
                 onOpenRecentApps = { viewModel.openOverlay(ActiveOverlay.RecentApps) },
@@ -429,48 +463,11 @@ fun LauncherScreen(
             is ActiveOverlay.AppActions -> AppActionsDialog(
                 app = overlay.app,
                 onLaunch = { viewModel.launchApp(overlay.app) },
-                onToggleHomeDock = { viewModel.toggleHomeApp(overlay.app.packageName) },
+                onToggleFavApps = { viewModel.toggleHomeApp(overlay.app.packageName) },
+                onToggleRowTwo = { viewModel.toggleRowTwoApp(overlay.app.packageName) },
                 onToggleHidden = { viewModel.toggleHidden(overlay.app.packageName) },
                 onOpenAppInfo = { viewModel.openAppInfo(overlay.app.packageName) },
                 onDismiss = { viewModel.dismissOverlay() }
-            )
-        }
-    }
-}
-
-@Composable
-private fun DockActionPill(
-    label: String,
-    icon: ImageVector,
-    iconTint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    TvFocusableCard(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        containerColor = ObsidianSurface.copy(alpha = 0.56f),
-        focusedContainerColor = ObsidianElevated,
-        unfocusedBorderColor = ObsidianOutline.copy(alpha = 0.42f),
-        focusedScale = 1.04f,
-        minHeight = 48.dp,
-        modifier = modifier
-    ) { isFocused ->
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (isFocused) CyanAccent else iconTint,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(7.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (isFocused) TextPrimary else TextSecondary
             )
         }
     }
