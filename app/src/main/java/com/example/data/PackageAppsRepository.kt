@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.media.tv.TvContract
+import android.media.tv.TvInputInfo
+import android.media.tv.TvInputManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -22,7 +25,6 @@ class PackageAppsRepository(private val context: Context) {
         val ownPackage = context.packageName
         val merged = linkedMapOf<String, TvAppInfo>()
 
-        // 1. Query Android TV Leanback activities first so native TV entry points take precedence
         val leanbackIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
         }
@@ -40,7 +42,6 @@ class PackageAppsRepository(private val context: Context) {
             )
         }
 
-        // 2. Merge standard LAUNCHER activities (ensures sideloaded / utility apps are accessible)
         val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
@@ -132,6 +133,64 @@ class PackageAppsRepository(private val context: Context) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             tryStartActivity(intent)
         }
+    }
+
+    fun openWifiSettings(): Boolean {
+        val candidates = listOf(
+            Intent(Settings.ACTION_WIFI_SETTINGS),
+            Intent(Settings.ACTION_WIRELESS_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        return candidates.any { intent ->
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            tryStartActivity(intent)
+        }
+    }
+
+    /**
+     * Attempts to switch directly to HDMI 1 or HDMI 2 using the standard Android TV Input Framework
+     * (TvInputManager + TvContract passthrough URI). Falls back cleanly if the TV firmware does not
+     * expose HDMI passthrough inputs to third-party launchers.
+     */
+    fun switchToHdmiInput(portNumber: Int): Boolean {
+        try {
+            val tvInputManager = context.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
+            val inputs = tvInputManager?.tvInputList.orEmpty()
+            val hdmiInputs = inputs
+                .filter { it.type == TvInputInfo.TYPE_HDMI }
+                .sortedBy {
+                    val custom = it.loadCustomLabel(context)?.toString().orEmpty()
+                    val label = it.loadLabel(context)?.toString().orEmpty()
+                    (custom.ifEmpty { label }).ifEmpty { it.id }.lowercase()
+                }
+
+            if (hdmiInputs.isNotEmpty()) {
+                val targetByLabel = hdmiInputs.firstOrNull { input ->
+                    val label = input.loadLabel(context)?.toString().orEmpty()
+                    val customLabel = input.loadCustomLabel(context)?.toString().orEmpty()
+                    val combined = "$label $customLabel ${input.id}"
+                    combined.contains("HDMI $portNumber", ignoreCase = true) ||
+                        combined.contains("HDMI$portNumber", ignoreCase = true) ||
+                        combined.contains("HDMI_$portNumber", ignoreCase = true)
+                }
+                val chosen = targetByLabel ?: hdmiInputs.getOrNull(portNumber - 1)
+                if (chosen != null) {
+                    val passthroughUri = TvContract.buildChannelUriForPassthroughInput(chosen.id)
+                    val tvIntent = Intent(Intent.ACTION_VIEW, passthroughUri).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (tryStartActivity(tvIntent)) return true
+                }
+            }
+        } catch (_: Exception) {
+            // TvInputManager or passthrough URI unavailable on this device
+        }
+
+        // Fallback: Try standard Android TV Channels URI so user lands on TV Inputs if supported
+        val channelsIntent = Intent(Intent.ACTION_VIEW, TvContract.Channels.CONTENT_URI).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return tryStartActivity(channelsIntent)
     }
 
     fun openAppInfo(packageName: String): Boolean {

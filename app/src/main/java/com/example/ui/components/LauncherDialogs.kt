@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,36 +17,53 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.AppIconCache
+import com.example.data.CachedAppVisual
 import com.example.data.FormatUtils
 import com.example.model.HomeAppInfo
 import com.example.model.LauncherPreferences
@@ -77,6 +96,8 @@ private fun LiteTvModalDialog(
     subtitle: String? = null,
     icon: ImageVector,
     iconTint: Color = CyanAccent,
+    maxWidthDp: Int = 580,
+    scrollableBody: Boolean = true,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -87,7 +108,7 @@ private fun LiteTvModalDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .widthIn(max = 560.dp)
+                .widthIn(max = maxWidthDp.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(ObsidianSurface)
                 .border(1.dp, ObsidianOutline, RoundedCornerShape(22.dp))
@@ -160,17 +181,25 @@ private fun LiteTvModalDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.6f))
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = content
-            )
+            if (scrollableBody) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 430.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = content
+                )
+            } else {
+                Column(
+                    modifier = Modifier.heightIn(max = 460.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = content
+                )
+            }
         }
     }
 }
@@ -197,14 +226,14 @@ private fun DialogActionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = title,
                 tint = if (isFocused) CyanAccent else iconTint,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -220,6 +249,289 @@ private fun DialogActionRow(
                         color = TextSecondary
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun EditHomeAppsDialog(
+    allApps: List<TvAppInfo>,
+    dockAppsOrdered: List<TvAppInfo>,
+    iconCache: AppIconCache,
+    onToggleHomeApp: (String) -> Unit,
+    onMoveHomeApp: (String, Int) -> Unit,
+    onResetAuto: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val dockPackages = dockAppsOrdered.mapTo(HashSet()) { it.packageName }
+    val otherApps = allApps.filterNot { dockPackages.contains(it.packageName) }
+
+    LiteTvModalDialog(
+        title = "Edit Home Screen Apps",
+        subtitle = "${dockAppsOrdered.size} selected across 2 bottom rows",
+        icon = Icons.Filled.Edit,
+        iconTint = TealGlow,
+        maxWidthDp = 640,
+        scrollableBody = false,
+        onDismiss = onDismiss
+    ) {
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+        ) {
+            if (dockAppsOrdered.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Selected for Home Rows (Row 1 & Row 2)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TealGlow
+                    )
+                }
+                items(
+                    items = dockAppsOrdered,
+                    key = { "selected_${it.packageName}" }
+                ) { app ->
+                    EditHomeAppRow(
+                        app = app,
+                        isSelected = true,
+                        iconCache = iconCache,
+                        onToggle = { onToggleHomeApp(app.packageName) },
+                        onMoveUp = { onMoveHomeApp(app.packageName, -1) },
+                        onMoveDown = { onMoveHomeApp(app.packageName, +1) }
+                    )
+                }
+            }
+
+            if (otherApps.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Available Apps (Select to add)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary
+                    )
+                }
+                items(
+                    items = otherApps,
+                    key = { "avail_${it.packageName}" }
+                ) { app ->
+                    EditHomeAppRow(
+                        app = app,
+                        isSelected = false,
+                        iconCache = iconCache,
+                        onToggle = { onToggleHomeApp(app.packageName) },
+                        onMoveUp = null,
+                        onMoveDown = null
+                    )
+                }
+            }
+        }
+
+        DialogActionRow(
+            title = "Reset to Automatic TV Apps",
+            subtitle = "Restore default curated selection",
+            icon = Icons.Filled.Refresh,
+            iconTint = AmberNotice,
+            testTag = "reset_home_apps_button",
+            onClick = onResetAuto
+        )
+    }
+}
+
+@Composable
+private fun EditHomeAppRow(
+    app: TvAppInfo,
+    isSelected: Boolean,
+    iconCache: AppIconCache,
+    onToggle: () -> Unit,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?
+) {
+    val visualState = produceState<CachedAppVisual?>(
+        initialValue = null,
+        key1 = app.packageName,
+        key2 = app.activityName
+    ) {
+        value = iconCache.loadVisual(
+            packageName = app.packageName,
+            activityName = app.activityName,
+            preferBanner = false
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TvFocusableCard(
+            onClick = onToggle,
+            shape = RoundedCornerShape(14.dp),
+            containerColor = if (isSelected) ObsidianElevated else ObsidianVoid.copy(alpha = 0.6f),
+            focusedScale = 1.02f,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("edit_toggle_${app.packageName}")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                    tint = if (isSelected) CyanAccent else TextMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                val visual = visualState.value
+                if (visual != null) {
+                    Image(
+                        bitmap = visual.bitmap,
+                        contentDescription = app.label,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Apps,
+                        contentDescription = app.label,
+                        tint = TextMuted,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = app.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = app.packageName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        if (isSelected && onMoveUp != null && onMoveDown != null) {
+            TvFocusableCard(
+                onClick = onMoveUp,
+                shape = RoundedCornerShape(12.dp),
+                containerColor = ObsidianElevated,
+                minHeight = 48.dp,
+                modifier = Modifier.size(48.dp)
+            ) { isFocused ->
+                Box(modifier = Modifier.align(Alignment.Center)) {
+                    Icon(
+                        imageVector = Icons.Filled.ArrowUpward,
+                        contentDescription = "Move earlier",
+                        tint = if (isFocused) CyanAccent else TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            TvFocusableCard(
+                onClick = onMoveDown,
+                shape = RoundedCornerShape(12.dp),
+                containerColor = ObsidianElevated,
+                minHeight = 48.dp,
+                modifier = Modifier.size(48.dp)
+            ) { isFocused ->
+                Box(modifier = Modifier.align(Alignment.Center)) {
+                    Icon(
+                        imageVector = Icons.Filled.ArrowDownward,
+                        contentDescription = "Move later",
+                        tint = if (isFocused) CyanAccent else TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AllAppsDialog(
+    apps: List<TvAppInfo>,
+    searchQuery: String,
+    compact: Boolean,
+    iconCache: AppIconCache,
+    onSearchChange: (String) -> Unit,
+    onLaunchApp: (TvAppInfo) -> Unit,
+    onOpenAppActions: (TvAppInfo) -> Unit,
+    onDismiss: () -> Unit
+) {
+    LiteTvModalDialog(
+        title = "All Installed Apps",
+        subtitle = "${apps.size} apps • Long-press or Menu key to add to Home",
+        icon = Icons.Filled.Apps,
+        iconTint = CyanAccent,
+        maxWidthDp = 760,
+        scrollableBody = false,
+        onDismiss = onDismiss
+    ) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            singleLine = true,
+            placeholder = { Text("Search apps...", color = TextMuted) },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = "Search", tint = CyanAccent)
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchChange("") }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear", tint = TextSecondary)
+                    }
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = ObsidianVoid,
+                unfocusedContainerColor = ObsidianVoid,
+                focusedBorderColor = CyanAccent,
+                unfocusedBorderColor = ObsidianOutline,
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("all_apps_search_input")
+        )
+
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 140.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+        ) {
+            items(
+                items = apps,
+                key = { "modal_${it.packageName}_${it.activityName}" }
+            ) { app ->
+                AppTileCard(
+                    app = app,
+                    iconCache = iconCache,
+                    compact = compact,
+                    onLaunch = { onLaunchApp(app) },
+                    onOpenMenu = { onOpenAppActions(app) }
+                )
             }
         }
     }
@@ -516,7 +828,7 @@ fun RecentAppsDialog(
 fun AppActionsDialog(
     app: TvAppInfo,
     onLaunch: () -> Unit,
-    onTogglePin: () -> Unit,
+    onToggleHomeDock: () -> Unit,
     onToggleHidden: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onDismiss: () -> Unit
@@ -538,20 +850,20 @@ fun AppActionsDialog(
         )
 
         DialogActionRow(
-            title = if (app.isPinned) "Unpin from Quick Access" else "Pin to Quick Access",
-            subtitle = if (app.isPinned) "Remove from the top favorites row" else "Keep at the front of your top row",
-            icon = Icons.Filled.PushPin,
+            title = if (app.isInHomeDock) "Remove from Home Rows" else "Add to Home Rows",
+            subtitle = if (app.isInHomeDock) "Hide from the two bottom Home rows" else "Show in your customizable bottom Home rows",
+            icon = Icons.Filled.Edit,
             iconTint = CyanAccent,
-            testTag = "action_pin_app",
+            testTag = "action_toggle_home_dock",
             onClick = {
-                onTogglePin()
+                onToggleHomeDock()
                 onDismiss()
             }
         )
 
         DialogActionRow(
-            title = "Hide from Home Grid",
-            subtitle = "You can restore hidden apps anytime in Launcher Settings",
+            title = "Hide from All Apps",
+            subtitle = "You can restore hidden apps anytime in Settings",
             icon = Icons.Filled.VisibilityOff,
             iconTint = AmberNotice,
             testTag = "action_hide_app",
@@ -573,6 +885,13 @@ fun AppActionsDialog(
 fun LauncherSettingsDialog(
     preferences: LauncherPreferences,
     hiddenApps: List<TvAppInfo>,
+    onOpenEditHomeApps: () -> Unit,
+    onOpenAllApps: () -> Unit,
+    onOpenRecentApps: () -> Unit,
+    onOpenSystemHealth: () -> Unit,
+    onOpenWifiSettings: () -> Unit,
+    onOpenSwitchLauncher: () -> Unit,
+    onOpenSystemSettings: () -> Unit,
     onToggle24HourClock: (Boolean) -> Unit,
     onToggleShowSystemApps: (Boolean) -> Unit,
     onToggleAmbientArt: (Boolean) -> Unit,
@@ -582,39 +901,106 @@ fun LauncherSettingsDialog(
     onDismiss: () -> Unit
 ) {
     LiteTvModalDialog(
-        title = "Launcher Settings",
-        subtitle = "Tuned for low-RAM Android 14 Smart TVs",
+        title = "Settings & Quick Tools",
+        subtitle = "LiteTV Launcher 14 • Tuned for 2 GB RAM TVs",
         icon = Icons.Filled.Settings,
         iconTint = CyanAccent,
         onDismiss = onDismiss
     ) {
+        DialogActionRow(
+            title = "Edit Home Screen Apps (2 Rows)",
+            subtitle = "Choose and reorder which apps appear on Home",
+            icon = Icons.Filled.Edit,
+            iconTint = TealGlow,
+            testTag = "settings_edit_home_apps",
+            onClick = onOpenEditHomeApps
+        )
+
+        DialogActionRow(
+            title = "All Installed Apps",
+            subtitle = "Browse and search every app on your TV",
+            icon = Icons.Filled.Apps,
+            iconTint = CyanAccent,
+            testTag = "settings_all_apps",
+            onClick = onOpenAllApps
+        )
+
+        DialogActionRow(
+            title = "Recent Apps Shortcut",
+            subtitle = "Quickly reopen recently launched apps",
+            icon = Icons.Filled.History,
+            iconTint = CyanAccent,
+            testTag = "settings_recent_apps",
+            onClick = onOpenRecentApps
+        )
+
+        DialogActionRow(
+            title = "RAM & Storage Monitor",
+            subtitle = "View safe, read-only memory and storage health",
+            icon = Icons.Filled.Memory,
+            iconTint = EmeraldOk,
+            testTag = "settings_system_health",
+            onClick = onOpenSystemHealth
+        )
+
+        DialogActionRow(
+            title = "Wi-Fi Settings",
+            subtitle = "Open Android TV network and Wi-Fi connections",
+            icon = Icons.Filled.Wifi,
+            iconTint = CyanAccent,
+            testTag = "settings_wifi",
+            onClick = onOpenWifiSettings
+        )
+
+        DialogActionRow(
+            title = "Switch Back to Original Launcher",
+            subtitle = "Return to your TV's built-in launcher or change default Home",
+            icon = Icons.Filled.Home,
+            iconTint = TealGlow,
+            testTag = "settings_switch_launcher",
+            onClick = onOpenSwitchLauncher
+        )
+
+        DialogActionRow(
+            title = "Android System Settings",
+            subtitle = "Open full Android TV device settings",
+            icon = Icons.Filled.Settings,
+            iconTint = TextSecondary,
+            testTag = "settings_android_system",
+            onClick = onOpenSystemSettings
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+        HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.5f))
+        Spacer(modifier = Modifier.height(4.dp))
+
         SettingsToggleRow(
             title = "24-Hour Clock",
-            subtitle = "Display time in 24h format on the top bar",
+            subtitle = "Display time in 24h format on Home",
             checked = preferences.use24HourClock,
             testTag = "toggle_24h_clock",
             onCheckedChange = onToggle24HourClock
         )
 
         SettingsToggleRow(
-            title = "Show System Apps",
-            subtitle = "Include pre-installed TV settings and system tools",
+            title = "Show System Utilities in All Apps",
+            subtitle = "Include pre-installed system tools inside All Apps",
             checked = preferences.showSystemApps,
             testTag = "toggle_system_apps",
             onCheckedChange = onToggleShowSystemApps
         )
 
         SettingsToggleRow(
-            title = "Subtle Ambient Backdrop",
-            subtitle = "Turn off for pure obsidian background & lowest memory usage",
+            title = "Time-of-Day Dynamic Gradient",
+            subtitle = "Morning, midday, and evening/night light-blue ambience",
             checked = preferences.showAmbientArt,
             testTag = "toggle_ambient_art",
             onCheckedChange = onToggleAmbientArt
         )
 
         SettingsToggleRow(
-            title = "Compact App Grid",
-            subtitle = "Fit more app tiles per screen with tighter spacing",
+            title = "Compact App Logos",
+            subtitle = "Slightly smaller cards to fit more apps in view",
             checked = preferences.compactGrid,
             testTag = "toggle_compact_grid",
             onCheckedChange = onToggleCompactGrid

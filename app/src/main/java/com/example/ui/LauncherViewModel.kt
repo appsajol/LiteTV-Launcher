@@ -9,7 +9,6 @@ import com.example.data.PackageAppsRepository
 import com.example.data.SystemMonitorRepository
 import com.example.model.ActiveOverlay
 import com.example.model.HomeAppInfo
-import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
 import com.example.model.SystemHealthInfo
 import com.example.model.TvAppInfo
@@ -32,14 +31,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val healthInfo = MutableStateFlow(SystemHealthInfo())
     private val isLoading = MutableStateFlow(true)
     private val searchQuery = MutableStateFlow("")
-    private val isSearchVisible = MutableStateFlow(false)
     private val activeOverlay = MutableStateFlow<ActiveOverlay>(ActiveOverlay.None)
     private val statusNotice = MutableStateFlow<String?>(null)
 
     private data class ControlState(
         val loading: Boolean,
         val query: String,
-        val searchVisible: Boolean,
         val overlay: ActiveOverlay,
         val notice: String?
     )
@@ -47,11 +44,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val controlFlow = combine(
         isLoading,
         searchQuery,
-        isSearchVisible,
         activeOverlay,
         statusNotice
-    ) { loading, query, searchOpen, overlay, notice ->
-        ControlState(loading, query, searchOpen, overlay, notice)
+    ) { loading, query, overlay, notice ->
+        ControlState(loading, query, overlay, notice)
     }
 
     val uiState: StateFlow<LauncherUiState> = combine(
@@ -63,49 +59,61 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     ) { apps, homesPair, health, prefs, ctrl ->
         val pinnedOrder = prefs.pinnedPackages.withIndex().associate { it.value to it.index }
         val recentMap = prefs.recentEntries.associate { it.packageName to it.launchedAtMillis }
+        val nonHiddenApps = apps.filterNot { prefs.hiddenPackages.contains(it.packageName) }
+
+        val defaultHomeSeed = computeAutoHomeSeed(nonHiddenApps)
+        val activeHomePackageOrder = if (prefs.hasCustomizedHome) {
+            prefs.homeAppPackages
+        } else {
+            defaultHomeSeed
+        }
+        val homeOrderIndex = activeHomePackageOrder.withIndex().associate { it.value to it.index }
 
         val enrichedApps = apps.map { app ->
             app.copy(
                 isPinned = pinnedOrder.containsKey(app.packageName),
+                isInHomeDock = homeOrderIndex.containsKey(app.packageName),
                 lastLaunchedAt = recentMap[app.packageName] ?: 0L
             )
         }
 
         val hiddenApps = enrichedApps.filter { prefs.hiddenPackages.contains(it.packageName) }
-
-        val nonHiddenApps = enrichedApps.filter { app ->
+        val visibleAll = enrichedApps.filter { app ->
             !prefs.hiddenPackages.contains(app.packageName) &&
-                (prefs.showSystemApps || !app.isSystemApp || app.isPinned)
+                (prefs.showSystemApps || app.isTvNative || !app.isSystemApp || app.isInHomeDock)
         }
 
-        val pinnedApps = nonHiddenApps
-            .filter { it.isPinned }
-            .sortedBy { pinnedOrder[it.packageName] ?: Int.MAX_VALUE }
+        val dockApps = enrichedApps
+            .filter { !prefs.hiddenPackages.contains(it.packageName) && homeOrderIndex.containsKey(it.packageName) }
+            .sortedBy { homeOrderIndex[it.packageName] ?: Int.MAX_VALUE }
 
-        val recentApps = nonHiddenApps
-            .filter { it.lastLaunchedAt > 0L }
+        // Split evenly across 2 clean rows at the bottom of the Home screen
+        val rowOneCount = (dockApps.size + 1) / 2
+        val dockRowOne = dockApps.take(rowOneCount)
+        val dockRowTwo = dockApps.drop(rowOneCount)
+
+        val recentApps = enrichedApps
+            .filter { !prefs.hiddenPackages.contains(it.packageName) && it.lastLaunchedAt > 0L }
             .sortedByDescending { it.lastLaunchedAt }
-            .take(8)
-
-        // Quick access merges pinned favorites first, then recent non-pinned apps (up to 10 total)
-        val pinnedSet = pinnedApps.mapTo(HashSet()) { it.packageName }
-        val quickAccess = (pinnedApps + recentApps.filterNot { pinnedSet.contains(it.packageName) }).take(10)
+            .take(10)
 
         val trimmedQuery = ctrl.query.trim()
-        val visibleApps = if (trimmedQuery.isEmpty()) {
-            nonHiddenApps
+        val modalApps = if (trimmedQuery.isEmpty()) {
+            visibleAll
         } else {
-            nonHiddenApps.filter {
-                it.label.contains(trimmedQuery, ignoreCase = true) ||
-                    it.packageName.contains(trimmedQuery, ignoreCase = true)
+            enrichedApps.filter {
+                !prefs.hiddenPackages.contains(it.packageName) &&
+                    (it.label.contains(trimmedQuery, ignoreCase = true) ||
+                        it.packageName.contains(trimmedQuery, ignoreCase = true))
             }
         }
 
         LauncherUiState(
             isLoading = ctrl.loading,
-            allInstalledApps = enrichedApps,
-            visibleApps = visibleApps,
-            quickAccessApps = quickAccess,
+            allInstalledApps = enrichedApps.filterNot { prefs.hiddenPackages.contains(it.packageName) },
+            dockRowOneApps = dockRowOne,
+            dockRowTwoApps = dockRowTwo,
+            allModalApps = modalApps,
             recentApps = recentApps,
             hiddenApps = hiddenApps,
             otherLaunchers = homesPair.first,
@@ -113,7 +121,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             healthInfo = health,
             preferences = prefs,
             searchQuery = ctrl.query,
-            isSearchVisible = ctrl.searchVisible,
             activeOverlay = ctrl.overlay,
             statusNotice = ctrl.notice
         )
@@ -125,6 +132,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         refreshAll()
+    }
+
+    private fun computeAutoHomeSeed(apps: List<TvAppInfo>): List<String> {
+        val tvFirst = apps.filter { it.isTvNative }
+        val userFallback = apps.filter { !it.isTvNative && !it.isSystemApp }
+        val combined = (tvFirst + userFallback).distinctBy { it.packageName }
+        return if (combined.isNotEmpty()) {
+            combined.take(10).map { it.packageName }
+        } else {
+            apps.take(10).map { it.packageName }
+        }
     }
 
     fun refreshAll() {
@@ -171,31 +189,46 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openOverlay(overlay: ActiveOverlay) {
-        if (overlay == ActiveOverlay.SystemHealth || overlay == ActiveOverlay.SwitchLauncher) {
+        if (overlay == ActiveOverlay.SystemHealth ||
+            overlay == ActiveOverlay.SwitchLauncher ||
+            overlay == ActiveOverlay.Settings
+        ) {
             refreshHealthAndLaunchers()
+        }
+        if (overlay != ActiveOverlay.AllApps) {
+            searchQuery.value = ""
         }
         activeOverlay.value = overlay
     }
 
     fun dismissOverlay() {
-        activeOverlay.value = ActiveOverlay.None
-    }
-
-    fun toggleSearch() {
-        val next = !isSearchVisible.value
-        isSearchVisible.value = next
-        if (!next) {
-            searchQuery.value = ""
-        }
-    }
-
-    fun closeSearch() {
-        isSearchVisible.value = false
         searchQuery.value = ""
+        activeOverlay.value = ActiveOverlay.None
     }
 
     fun updateSearchQuery(query: String) {
         searchQuery.value = query
+    }
+
+    fun toggleHomeApp(packageName: String) {
+        val seed = computeAutoHomeSeed(uiState.value.allInstalledApps)
+        viewModelScope.launch {
+            prefsRepo.toggleHomeApp(packageName, seed)
+        }
+    }
+
+    fun moveHomeApp(packageName: String, delta: Int) {
+        val seed = computeAutoHomeSeed(uiState.value.allInstalledApps)
+        viewModelScope.launch {
+            prefsRepo.moveHomeApp(packageName, delta, seed)
+        }
+    }
+
+    fun resetHomeAppsToAuto() {
+        viewModelScope.launch {
+            prefsRepo.resetHomeAppsToAuto()
+            statusNotice.value = "Home rows reset to automatic TV apps"
+        }
     }
 
     fun togglePin(packageName: String) {
@@ -217,6 +250,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             prefsRepo.clearRecentHistory()
             statusNotice.value = "Cleared launcher recent list"
+        }
+    }
+
+    fun openWifiSettings() {
+        if (!packageRepo.openWifiSettings()) {
+            statusNotice.value = "Unable to open Wi-Fi Settings"
+        }
+    }
+
+    fun switchToHdmi(portNumber: Int) {
+        val ok = packageRepo.switchToHdmiInput(portNumber)
+        if (!ok) {
+            statusNotice.value = "HDMI $portNumber is restricted by TV firmware — use remote Input/Source"
         }
     }
 

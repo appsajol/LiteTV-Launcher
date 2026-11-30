@@ -35,10 +35,16 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun mainActivityDisplaysCoreLauncherControls() {
-        composeRule.onNodeWithTag("system_health_pill").assertIsDisplayed()
-        composeRule.onNodeWithTag("recent_apps_pill").assertIsDisplayed()
-        composeRule.onNodeWithTag("switch_launcher_pill").assertIsDisplayed()
+    fun mainActivityDisplaysUpdatedHomeLayoutControls() {
+        composeRule.onNodeWithTag("home_clock_text").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_date_text").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_greeting_text").assertIsDisplayed()
+        composeRule.onNodeWithTag("hdmi_1_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("hdmi_2_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("wifi_settings_button").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("system_health_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_home_apps_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("switch_launcher_pill").assertIsDisplayed()
     }
 }

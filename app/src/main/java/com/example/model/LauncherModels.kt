@@ -10,6 +10,7 @@ data class TvAppInfo(
     val isTvNative: Boolean,
     val isSystemApp: Boolean,
     val isPinned: Boolean = false,
+    val isInHomeDock: Boolean = false,
     val lastLaunchedAt: Long = 0L
 )
 
@@ -49,20 +50,30 @@ data class RecentLaunchEntry(
 )
 
 data class LauncherPreferences(
+    val homeAppPackages: List<String> = emptyList(),
+    val hasCustomizedHome: Boolean = false,
     val pinnedPackages: List<String> = emptyList(),
     val recentEntries: List<RecentLaunchEntry> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
-    val showSystemApps: Boolean = true,
+    val showSystemApps: Boolean = false,
     val use24HourClock: Boolean = false,
     val showAmbientArt: Boolean = true,
     val compactGrid: Boolean = false
 )
+
+enum class TimeOfDayPeriod {
+    MORNING,
+    MIDDAY,
+    EVENING_NIGHT
+}
 
 sealed interface ActiveOverlay {
     data object None : ActiveOverlay
     data object SystemHealth : ActiveOverlay
     data object SwitchLauncher : ActiveOverlay
     data object RecentApps : ActiveOverlay
+    data object AllApps : ActiveOverlay
+    data object EditHomeApps : ActiveOverlay
     data object Settings : ActiveOverlay
     data class AppActions(val app: TvAppInfo) : ActiveOverlay
 }
@@ -71,8 +82,9 @@ sealed interface ActiveOverlay {
 data class LauncherUiState(
     val isLoading: Boolean = true,
     val allInstalledApps: List<TvAppInfo> = emptyList(),
-    val visibleApps: List<TvAppInfo> = emptyList(),
-    val quickAccessApps: List<TvAppInfo> = emptyList(),
+    val dockRowOneApps: List<TvAppInfo> = emptyList(),
+    val dockRowTwoApps: List<TvAppInfo> = emptyList(),
+    val allModalApps: List<TvAppInfo> = emptyList(),
     val recentApps: List<TvAppInfo> = emptyList(),
     val hiddenApps: List<TvAppInfo> = emptyList(),
     val otherLaunchers: List<HomeAppInfo> = emptyList(),
@@ -80,7 +92,6 @@ data class LauncherUiState(
     val healthInfo: SystemHealthInfo = SystemHealthInfo(),
     val preferences: LauncherPreferences = LauncherPreferences(),
     val searchQuery: String = "",
-    val isSearchVisible: Boolean = false,
     val activeOverlay: ActiveOverlay = ActiveOverlay.None,
     val statusNotice: String? = null
 )

@@ -20,6 +20,8 @@ private val Context.launcherDataStore: DataStore<Preferences> by preferencesData
 class LauncherPreferencesRepository(private val context: Context) {
 
     private object Keys {
+        val HOME_APPS_CSV = stringPreferencesKey("home_apps_csv")
+        val HAS_CUSTOMIZED_HOME = booleanPreferencesKey("has_customized_home")
         val PINNED_PACKAGES = stringPreferencesKey("pinned_packages_csv")
         val RECENT_ENTRIES = stringPreferencesKey("recent_entries_csv")
         val HIDDEN_PACKAGES = stringSetPreferencesKey("hidden_packages")
@@ -30,6 +32,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = context.launcherDataStore.data.map { prefs ->
+        val homeApps = prefs[Keys.HOME_APPS_CSV]
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
+
         val pinned = prefs[Keys.PINNED_PACKAGES]
             ?.split(",")
             ?.map { it.trim() }
@@ -52,14 +60,65 @@ class LauncherPreferencesRepository(private val context: Context) {
             ?: emptyList()
 
         LauncherPreferences(
+            homeAppPackages = homeApps,
+            hasCustomizedHome = prefs[Keys.HAS_CUSTOMIZED_HOME] ?: false,
             pinnedPackages = pinned,
             recentEntries = recent,
             hiddenPackages = prefs[Keys.HIDDEN_PACKAGES] ?: emptySet(),
-            showSystemApps = prefs[Keys.SHOW_SYSTEM_APPS] ?: true,
+            showSystemApps = prefs[Keys.SHOW_SYSTEM_APPS] ?: false,
             use24HourClock = prefs[Keys.USE_24_HOUR_CLOCK] ?: false,
             showAmbientArt = prefs[Keys.SHOW_AMBIENT_ART] ?: true,
             compactGrid = prefs[Keys.COMPACT_GRID] ?: false
         )
+    }
+
+    suspend fun toggleHomeApp(packageName: String, initialSeed: List<String>) {
+        context.launcherDataStore.edit { prefs ->
+            val current = getMutableHomeList(prefs, initialSeed)
+            if (current.contains(packageName)) {
+                current.remove(packageName)
+            } else {
+                current.add(packageName)
+            }
+            prefs[Keys.HAS_CUSTOMIZED_HOME] = true
+            prefs[Keys.HOME_APPS_CSV] = current.distinct().joinToString(",")
+        }
+    }
+
+    suspend fun moveHomeApp(packageName: String, delta: Int, initialSeed: List<String>) {
+        context.launcherDataStore.edit { prefs ->
+            val current = getMutableHomeList(prefs, initialSeed)
+            val index = current.indexOf(packageName)
+            if (index >= 0) {
+                val targetIndex = (index + delta).coerceIn(0, current.lastIndex)
+                if (targetIndex != index) {
+                    val item = current.removeAt(index)
+                    current.add(targetIndex, item)
+                }
+            }
+            prefs[Keys.HAS_CUSTOMIZED_HOME] = true
+            prefs[Keys.HOME_APPS_CSV] = current.distinct().joinToString(",")
+        }
+    }
+
+    suspend fun resetHomeAppsToAuto() {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.HAS_CUSTOMIZED_HOME] = false
+            prefs.remove(Keys.HOME_APPS_CSV)
+        }
+    }
+
+    private fun getMutableHomeList(
+        prefs: Preferences,
+        initialSeed: List<String>
+    ): MutableList<String> {
+        val customized = prefs[Keys.HAS_CUSTOMIZED_HOME] ?: false
+        val saved = prefs[Keys.HOME_APPS_CSV]
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        return if (customized) saved.toMutableList() else initialSeed.toMutableList()
     }
 
     suspend fun togglePin(packageName: String) {
